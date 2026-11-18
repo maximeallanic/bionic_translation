@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <stdint.h>
 #include <locale.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -14,30 +15,60 @@ struct prop_info {
 #define PROP_NAME_MAX  32
 #define PROP_VALUE_MAX 92
 
+int __system_property_get(const char *name, char *value);
+
+/* The value of the property @name, or -1 for a property that is not set. */
+static int property_value(const char *name, char *value)
+{
+	int length = __system_property_get(name, value);
+
+	if (length > 0)
+		return length;
+	if (!strcmp(name, "ro.build.fingerprint")) {
+		*value = '\0'; // there is no good reason that apps should need this, so just return an empty string
+		return 0;
+	}
+	return -1;
+}
+
+/* NULL for a property that is not set, as on Android: a caller tells "unset" from "empty" by it */
 const struct prop_info *bionic___system_property_find(const char *name)
 {
-	struct prop_info *ret = malloc(sizeof(struct prop_info));
-	ret->name = name;
+	char value[PROP_VALUE_MAX];
+	struct prop_info *ret;
 
+	if (property_value(name, value) < 0)
+		return NULL;
+	ret = malloc(sizeof(struct prop_info));
+	ret->name = name;
 	return ret;
 }
 
 int bionic___system_property_read(const struct prop_info *prop_info, char *name, char *value)
 {
+	char buffer[PROP_VALUE_MAX];
+	int length;
+
 	if (name)
 		strncpy(name, prop_info->name, PROP_NAME_MAX);
+	length = property_value(prop_info->name, value ? value : buffer);
+	return length < 0 ? 0 : length;
+}
 
-	if (!value)
-		return 0;
+void bionic___system_property_read_callback(const struct prop_info *prop_info,
+                                            void (*callback)(void *cookie, const char *name, const char *value, uint32_t serial),
+                                            void *cookie)
+{
+	char value[PROP_VALUE_MAX];
 
-	if (!strcmp(prop_info->name, "ro.build.fingerprint")) {
-		strncpy(value, "", PROP_VALUE_MAX); // there is no good reason that apps should need this, so just return an empty string
-	} else {
-		printf("__system_property_find: >%s< not handled yet\n", prop_info->name);
-		strncpy(value, "", PROP_VALUE_MAX);
-	}
+	bionic___system_property_read(prop_info, NULL, value);
+	callback(cookie, prop_info->name, value, 0); // values never change: serial 0
+}
 
-	return strlen(value);
+/* there is no property area to enumerate: every lookup goes through bionic___system_property_find */
+int bionic___system_property_foreach(void (*propfn)(const struct prop_info *prop_info, void *cookie), void *cookie)
+{
+	return 0;
 }
 
 // actually misc stuff

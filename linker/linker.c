@@ -1379,7 +1379,8 @@ get_wr_offset(int fd, const char *name, ElfW(Ehdr) *ehdr)
 #endif
 
 static soinfo *
-apkenv_load_library(const char *name, const bool try_glibc, int glibc_flag, void **_glibc_handle)
+apkenv_load_library(const char *name, const bool try_glibc, int glibc_flag, void **_glibc_handle,
+                    const struct apkenv_placement *placement)
 {
 	char fullpath[512];
 	int fd = apkenv_open_library(name, fullpath);
@@ -1464,6 +1465,15 @@ apkenv_load_library(const char *name, const bool try_glibc, int glibc_flag, void
 	si->flags = 0;
 	si->entry = 0;
 	si->dynamic = (ElfW(Dyn) *)-1;
+	if (placement && placement->reserved_addr) {
+		/* the caller reserved the address range: map the library over it */
+		if (ext_sz > placement->reserved_size) {
+			DL_ERR("%5d '%s' needs 0x%zx bytes, more than the 0x%zx reserved for it", apkenv_pid, name,
+			       ext_sz, placement->reserved_size);
+			goto fail;
+		}
+		si->base = (intptr_t)placement->reserved_addr;
+	}
 	if (apkenv_alloc_mem_region(si) < 0)
 		goto fail;
 
@@ -1516,6 +1526,12 @@ extern struct override_map lib_override_map;
 
 soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_flag, void **glibc_handle)
 {
+	return apkenv_find_library_placed(name, try_glibc, glibc_flag, glibc_handle, NULL);
+}
+
+soinfo *apkenv_find_library_placed(const char *name, const bool try_glibc, int glibc_flag, void **glibc_handle,
+                                   const struct apkenv_placement *placement)
+{
 	soinfo *si;
 	const char *bname;
 
@@ -1548,7 +1564,7 @@ soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_fl
 	bname = strrchr(name, '/');
 	bname = bname ? bname + 1 : name;
 
-	for (si = apkenv_solist; si != 0; si = si->next) {
+	for (si = apkenv_solist; si != 0 && !(placement && placement->force_load); si = si->next) {
 		if (!strcmp(bname, si->name)) {
 			if (si->flags & FLAG_ERROR) {
 				DL_ERR("%5d '%s' failed to load previously", apkenv_pid, bname);
@@ -1562,7 +1578,7 @@ soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_fl
 	}
 
 	TRACE("[ %5d '%s' has not been loaded yet.  Locating...]\n", apkenv_pid, name);
-	if (!(si = apkenv_load_library(name, try_glibc, glibc_flag, glibc_handle)) || !(si = apkenv_init_library(si)))
+	if (!(si = apkenv_load_library(name, try_glibc, glibc_flag, glibc_handle, placement)) || !(si = apkenv_init_library(si)))
 		return NULL;
 
 	if (!strcmp(bname, "libstdc++.so")) {

@@ -273,6 +273,17 @@ extern soinfo apkenv_libdl_info;
 #endif
 
 soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_flags, void **glibc_handle);
+
+/* Where android_dlopen_ext wants the library mapped (ANDROID_DLEXT_RESERVED_ADDRESS) and whether
+ * it wants a new instance even if one is loaded (ANDROID_DLEXT_FORCE_LOAD). It applies to the
+ * library named, never to its dependencies. */
+struct apkenv_placement {
+	void *reserved_addr; /* NULL: anywhere */
+	size_t reserved_size;
+	bool force_load;
+};
+soinfo *apkenv_find_library_placed(const char *name, const bool try_glibc, int glibc_flags, void **glibc_handle,
+                                   const struct apkenv_placement *placement);
 unsigned apkenv_unload_library(soinfo *si);
 ElfW(Sym) *apkenv_lookup_in_library(soinfo **found, const char *name);
 ElfW(Sym) *apkenv_lookup(const char *name, soinfo **found, soinfo *start);
