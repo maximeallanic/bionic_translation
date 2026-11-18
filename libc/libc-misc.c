@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 // this seems to not be a stable ABI, so hopefully nobody treats it as such
 // FIXME: move this out into it's own file whenever we get to implementing it more properly
@@ -69,6 +71,90 @@ void bionic___system_property_read_callback(const struct prop_info *prop_info,
 int bionic___system_property_foreach(void (*propfn)(const struct prop_info *prop_info, void *cookie), void *cookie)
 {
 	return 0;
+}
+
+const struct prop_info *bionic___system_property_find_nth(unsigned n)
+{
+	return NULL;
+}
+
+/*
+ * The properties are fixed for the life of the process and nothing serves them: there is no
+ * property area to map or write, and no property service to ask for a change. So every serial is
+ * 0, a change is never seen, and writers fail as they do on Android when the service is gone.
+ */
+
+int bionic___system_properties_init(void)
+{
+	return 0;
+}
+
+int bionic___system_property_set_filename(const char *filename)
+{
+	return -1;
+}
+
+int bionic___system_property_area_init(void)
+{
+	return -1;
+}
+
+uint32_t bionic___system_property_area_serial(void)
+{
+	return 0;
+}
+
+uint32_t bionic___system_property_serial(const struct prop_info *prop_info)
+{
+	return 0;
+}
+
+int bionic___system_property_add(const char *name, unsigned name_length, const char *value, unsigned value_length)
+{
+	return -1;
+}
+
+int bionic___system_property_update(struct prop_info *prop_info, const char *value, unsigned value_length)
+{
+	return -1;
+}
+
+int bionic___system_property_set(const char *name, const char *value)
+{
+	return -1;
+}
+
+/* Waits like bionic for a serial other than @old_serial; with serials fixed at 0, that is only
+ * ever true at once (a caller holding a stale serial) or never (until the timeout). */
+static bool wait_for_serial_change(uint32_t old_serial, uint32_t *new_serial, const struct timespec *timeout)
+{
+	if (old_serial != 0) {
+		if (new_serial)
+			*new_serial = 0;
+		return true;
+	}
+	if (!timeout) {
+		for (;;)
+			pause();
+	}
+	struct timespec remaining = *timeout;
+	while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR)
+		;
+	return false;
+}
+
+bool bionic___system_property_wait(const struct prop_info *prop_info, uint32_t old_serial, uint32_t *new_serial,
+                                   const struct timespec *timeout)
+{
+	return wait_for_serial_change(old_serial, new_serial, timeout);
+}
+
+uint32_t bionic___system_property_wait_any(uint32_t old_serial)
+{
+	uint32_t new_serial = 0;
+
+	wait_for_serial_change(old_serial, &new_serial, NULL);
+	return new_serial;
 }
 
 // actually misc stuff
