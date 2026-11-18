@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <stdbool.h>
 #include <dlfcn.h>
 #include <gelf.h>
 #include <pthread.h>
@@ -96,12 +97,82 @@ struct android_dlextinfo {
 	struct android_namespace_t* library_namespace;
 };
 
+#define ANDROID_DLEXT_USE_NAMESPACE 0x200
+
+/*
+ * Linker namespaces. This linker has a single namespace: the libraries of the directories it was
+ * given (BIONIC_LD_LIBRARY_PATH and the app's), plus the host libraries the cfg.d files map
+ * Android's names to. Every namespace Android code creates, exports or links is that one, so a
+ * library loaded "in a namespace" is loaded the same way as with plain dlopen.
+ */
+struct android_namespace_t {
+	const char *name;
+};
+
+static struct android_namespace_t the_namespace = { "default" };
+
+bool android_init_anonymous_namespace(const char *shared_libs_sonames, const char *library_search_path)
+{
+	return true;
+}
+
+struct android_namespace_t *android_create_namespace(const char *name, const char *ld_library_path,
+                                                     const char *default_library_path, uint64_t type,
+                                                     const char *permitted_when_isolated_path,
+                                                     struct android_namespace_t *parent)
+{
+	return &the_namespace;
+}
+
+bool android_link_namespaces(struct android_namespace_t *from, struct android_namespace_t *to,
+                             const char *shared_libs_sonames)
+{
+	return true;
+}
+
+struct android_namespace_t *android_get_exported_namespace(const char *name)
+{
+	return &the_namespace;
+}
+
+#define ANDROID_DLEXT_RESERVED_ADDRESS      0x1
+#define ANDROID_DLEXT_RESERVED_ADDRESS_HINT 0x2
+#define ANDROID_DLEXT_FORCE_LOAD            0x40
+
 void *bionic_android_dlopen_ext(const char *filename, int flags, const struct android_dlextinfo *info)
 {
-	if (info) {
-		fprintf(stderr, "ERROR: android_dlopen_ext with android_dlextinfo not implemented\n");
+	const uint64_t supported = ANDROID_DLEXT_USE_NAMESPACE | ANDROID_DLEXT_RESERVED_ADDRESS |
+	                           ANDROID_DLEXT_RESERVED_ADDRESS_HINT | ANDROID_DLEXT_FORCE_LOAD;
+	struct apkenv_placement placement = { 0 };
+	void *glibc_handle = NULL;
+	soinfo *ret;
+
+	if (!info)
+		return bionic_dlopen(filename, flags);
+	if (info->flags & ~supported) {
+		fprintf(stderr, "ERROR: android_dlopen_ext flags 0x%llx not implemented\n", (unsigned long long)info->flags);
+		set_dlerror(DL_ERR_CANNOT_LOAD_LIBRARY);
+		return NULL;
 	}
-	return bionic_dlopen(filename, flags);
+	/* a hint may be ignored; a library that doesn't fit in it simply goes elsewhere */
+	if (info->flags & ANDROID_DLEXT_RESERVED_ADDRESS) {
+		placement.reserved_addr = info->reserved_addr;
+		placement.reserved_size = info->reserved_size;
+	}
+	placement.force_load = (info->flags & ANDROID_DLEXT_FORCE_LOAD) != 0;
+
+	pthread_mutex_lock(&apkenv_dl_lock);
+	ret = apkenv_find_library_placed(filename, true, flags, &glibc_handle, &placement);
+	if (ret) {
+		apkenv_call_constructors_recursive(ret);
+		ret->refcount++;
+	} else if (glibc_handle && !placement.reserved_addr) {
+		ret = glibc_handle;
+	} else {
+		set_dlerror(DL_ERR_CANNOT_LOAD_LIBRARY);
+	}
+	pthread_mutex_unlock(&apkenv_dl_lock);
+	return ret;
 }
 
 const char *bionic_dlerror(void)
@@ -375,6 +446,10 @@ __attribute__((constructor)) void construct(void)
 	}
 	free(cfg_path);
 	read_cfg_dir(&lib_override_map, "/etc/bionic_translation/cfg.d");
+	// Last, the ones installed with this linker: a desktop session's XDG_DATA_DIRS has no reason to
+	// list the prefix it was installed to, and without them nothing maps libc.so at all. Lookups take
+	// the first match, so the directories above still override them.
+	read_cfg_dir(&lib_override_map, BIONIC_TRANSLATION_CFG_DIR);
 
 
 	// since it seems to not be particularly trivial to figure out which

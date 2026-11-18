@@ -1,9 +1,12 @@
 #include <errno.h>
+#include <stdint.h>
 #include <locale.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 // this seems to not be a stable ABI, so hopefully nobody treats it as such
 // FIXME: move this out into it's own file whenever we get to implementing it more properly
@@ -14,30 +17,144 @@ struct prop_info {
 #define PROP_NAME_MAX  32
 #define PROP_VALUE_MAX 92
 
+int __system_property_get(const char *name, char *value);
+
+/* The value of the property @name, or -1 for a property that is not set. */
+static int property_value(const char *name, char *value)
+{
+	int length = __system_property_get(name, value);
+
+	if (length > 0)
+		return length;
+	if (!strcmp(name, "ro.build.fingerprint")) {
+		*value = '\0'; // there is no good reason that apps should need this, so just return an empty string
+		return 0;
+	}
+	return -1;
+}
+
+/* NULL for a property that is not set, as on Android: a caller tells "unset" from "empty" by it */
 const struct prop_info *bionic___system_property_find(const char *name)
 {
-	struct prop_info *ret = malloc(sizeof(struct prop_info));
-	ret->name = name;
+	char value[PROP_VALUE_MAX];
+	struct prop_info *ret;
 
+	if (property_value(name, value) < 0)
+		return NULL;
+	ret = malloc(sizeof(struct prop_info));
+	ret->name = name;
 	return ret;
 }
 
 int bionic___system_property_read(const struct prop_info *prop_info, char *name, char *value)
 {
+	char buffer[PROP_VALUE_MAX];
+	int length;
+
 	if (name)
 		strncpy(name, prop_info->name, PROP_NAME_MAX);
+	length = property_value(prop_info->name, value ? value : buffer);
+	return length < 0 ? 0 : length;
+}
 
-	if (!value)
-		return 0;
+void bionic___system_property_read_callback(const struct prop_info *prop_info,
+                                            void (*callback)(void *cookie, const char *name, const char *value, uint32_t serial),
+                                            void *cookie)
+{
+	char value[PROP_VALUE_MAX];
 
-	if (!strcmp(prop_info->name, "ro.build.fingerprint")) {
-		strncpy(value, "", PROP_VALUE_MAX); // there is no good reason that apps should need this, so just return an empty string
-	} else {
-		printf("__system_property_find: >%s< not handled yet\n", prop_info->name);
-		strncpy(value, "", PROP_VALUE_MAX);
+	bionic___system_property_read(prop_info, NULL, value);
+	callback(cookie, prop_info->name, value, 0); // values never change: serial 0
+}
+
+/* there is no property area to enumerate: every lookup goes through bionic___system_property_find */
+int bionic___system_property_foreach(void (*propfn)(const struct prop_info *prop_info, void *cookie), void *cookie)
+{
+	return 0;
+}
+
+const struct prop_info *bionic___system_property_find_nth(unsigned n)
+{
+	return NULL;
+}
+
+/*
+ * The properties are fixed for the life of the process and nothing serves them: there is no
+ * property area to map or write, and no property service to ask for a change. So every serial is
+ * 0, a change is never seen, and writers fail as they do on Android when the service is gone.
+ */
+
+int bionic___system_properties_init(void)
+{
+	return 0;
+}
+
+int bionic___system_property_set_filename(const char *filename)
+{
+	return -1;
+}
+
+int bionic___system_property_area_init(void)
+{
+	return -1;
+}
+
+uint32_t bionic___system_property_area_serial(void)
+{
+	return 0;
+}
+
+uint32_t bionic___system_property_serial(const struct prop_info *prop_info)
+{
+	return 0;
+}
+
+int bionic___system_property_add(const char *name, unsigned name_length, const char *value, unsigned value_length)
+{
+	return -1;
+}
+
+int bionic___system_property_update(struct prop_info *prop_info, const char *value, unsigned value_length)
+{
+	return -1;
+}
+
+int bionic___system_property_set(const char *name, const char *value)
+{
+	return -1;
+}
+
+/* Waits like bionic for a serial other than @old_serial; with serials fixed at 0, that is only
+ * ever true at once (a caller holding a stale serial) or never (until the timeout). */
+static bool wait_for_serial_change(uint32_t old_serial, uint32_t *new_serial, const struct timespec *timeout)
+{
+	if (old_serial != 0) {
+		if (new_serial)
+			*new_serial = 0;
+		return true;
 	}
+	if (!timeout) {
+		for (;;)
+			pause();
+	}
+	struct timespec remaining = *timeout;
+	while (nanosleep(&remaining, &remaining) == -1 && errno == EINTR)
+		;
+	return false;
+}
 
-	return strlen(value);
+bool bionic___system_property_wait(const struct prop_info *prop_info, uint32_t old_serial, uint32_t *new_serial,
+                                   const struct timespec *timeout)
+{
+	return wait_for_serial_change(old_serial, new_serial, timeout);
+}
+
+uint32_t bionic___system_property_wait_any(uint32_t old_serial)
+{
+	uint32_t new_serial = 0;
+
+	wait_for_serial_change(old_serial, &new_serial, NULL);
+	return new_serial;
 }
 
 // actually misc stuff
