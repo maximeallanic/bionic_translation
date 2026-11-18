@@ -1,6 +1,6 @@
 /*
  * Android-only libc entry points with nothing behind them on a desktop host:
- * malloc tuning, crash details for tombstones, and per-network name lookup.
+ * malloc tuning and heap walking, crash details for tombstones, and per-network name lookup.
  * Each keeps bionic's contract, so a caller that checks results gets the
  * answer it would get on Android when the facility is unavailable.
  */
@@ -18,6 +18,26 @@ bool android_mallopt(int opcode, void *arg, size_t arg_size)
 {
 	errno = ENOTSUP;
 	return false;
+}
+
+/*
+ * Heap walking (libmemunreachable and the like): glibc's allocator cannot enumerate its chunks, so
+ * malloc_iterate fails as bionic's does without allocator support. malloc_disable/malloc_enable
+ * exist to keep the heap still while it is walked; with no walk possible, holding allocations off
+ * would only risk deadlocking the caller, so they do nothing.
+ */
+int malloc_iterate(uintptr_t base, size_t size, void (*callback)(uintptr_t base, size_t size, void *arg), void *arg)
+{
+	errno = ENOTSUP;
+	return -1;
+}
+
+void malloc_disable(void)
+{
+}
+
+void malloc_enable(void)
+{
 }
 
 /*
