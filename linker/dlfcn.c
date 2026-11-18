@@ -375,6 +375,10 @@ __attribute__((constructor)) void construct(void)
 	}
 	free(cfg_path);
 	read_cfg_dir(&lib_override_map, "/etc/bionic_translation/cfg.d");
+	// Last, the ones installed with this linker: a desktop session's XDG_DATA_DIRS has no reason to
+	// list the prefix it was installed to, and without them nothing maps libc.so at all. Lookups take
+	// the first match, so the directories above still override them.
+	read_cfg_dir(&lib_override_map, BIONIC_TRANSLATION_CFG_DIR);
 
 
 	// since it seems to not be particularly trivial to figure out which

@@ -66,6 +66,7 @@ dl_bio = shared_library('dl_bio',
 		'-DLINKER_DEBUG=1',
 		'-DVERBOSE_FUNCTIONS=1',
 		'-Wno-parentheses',
+		'-DBIONIC_TRANSLATION_CFG_DIR="@0@"'.format(get_option('prefix') / get_option('datadir') / 'bionic_translation/cfg.d'),
 	],
 	link_args: [
 		'-Wl,--no-as-needed',
