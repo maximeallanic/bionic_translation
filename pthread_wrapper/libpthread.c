@@ -338,7 +338,7 @@ int bionic_pthread_getattr_np(bionic_pthread_t thread, bionic_attr_t *attr)
 	return pthread_getattr_np((pthread_t)thread, attr->glibc);
 }
 
-int bionic_pthread_attr_settstack(bionic_attr_t *attr, void *stackaddr, size_t stacksize)
+int bionic_pthread_attr_setstack(bionic_attr_t *attr, void *stackaddr, size_t stacksize)
 {
 	assert(attr && IS_MAPPED(attr));
 	return pthread_attr_setstack(attr->glibc, stackaddr, stacksize);
@@ -409,6 +409,47 @@ int bionic_pthread_attr_getdetachstate(bionic_attr_t *attr, int *detachstate)
 {
 	assert(attr && IS_MAPPED(attr));
 	return pthread_attr_getdetachstate(attr->glibc, detachstate);
+}
+
+/* Bionic's pthread_attr_t only holds a pointer to a glibc one (see bionic_attr_t). Every pthread_attr_* function a caller
+   can reach must therefore go through the pointer: one without a bionic_ wrapper binds to glibc's own function, which
+   reads and writes the pointer wrapper as if it were a glibc attribute and never touches the real one. The relay
+   Berberis uses for pthread_getattr_np relied on that for the stack: a guest thread was told the stack of its host thread. */
+
+int bionic_pthread_attr_setguardsize(bionic_attr_t *attr, size_t guardsize)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_setguardsize(attr->glibc, guardsize);
+}
+
+int bionic_pthread_attr_getguardsize(const bionic_attr_t *attr, size_t *guardsize)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_getguardsize(attr->glibc, guardsize);
+}
+
+int bionic_pthread_attr_setinheritsched(bionic_attr_t *attr, int inheritsched)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_setinheritsched(attr->glibc, inheritsched);
+}
+
+int bionic_pthread_attr_getinheritsched(const bionic_attr_t *attr, int *inheritsched)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_getinheritsched(attr->glibc, inheritsched);
+}
+
+int bionic_pthread_attr_setscope(bionic_attr_t *attr, int scope)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_setscope(attr->glibc, scope);
+}
+
+int bionic_pthread_attr_getscope(const bionic_attr_t *attr, int *scope)
+{
+	assert(attr && IS_MAPPED(attr));
+	return pthread_attr_getscope(attr->glibc, scope);
 }
 
 int bionic_pthread_create(bionic_pthread_t *thread, const bionic_attr_t *attr, void* (*start)(void*), void *arg)
