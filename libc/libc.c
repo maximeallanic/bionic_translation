@@ -1,11 +1,13 @@
 #include "../wrapper/verbose.h"
 #include <assert.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
 #include <netdb.h> // h_errno
+#include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
@@ -272,6 +274,26 @@ int bionic_sigismember(const bionic_sigset_t *set, int sig)
 	return (int)((local_set[bit / LONG_BIT] >> (bit % LONG_BIT)) & 1);
 }
 
+/* On Android, libsigchain is preloaded and preempts sigaction() for every library of the process, so that
+   ART's special handlers (implicit null checks, stack overflow, suspension) always see a fault first and
+   whatever a native library installs is chained behind them. Here libsigchain is only linked into libart,
+   so a bionic library (a native bridge, a game's crash reporter) calling plain sigaction() would replace
+   ART's SIGSEGV handler and turn every managed NullPointerException into a fatal signal. */
+typedef int (*sigaction_fn)(int, const struct sigaction *, struct sigaction *);
+static sigaction_fn chained_sigaction;
+static pthread_once_t chained_sigaction_once = PTHREAD_ONCE_INIT;
+
+static void find_chained_sigaction(void)
+{
+	chained_sigaction = (sigaction_fn)dlsym(RTLD_DEFAULT, "sigchain_sigaction");
+}
+
+static sigaction_fn host_sigaction(void)
+{
+	pthread_once(&chained_sigaction_once, find_chained_sigaction);
+	return chained_sigaction ? chained_sigaction : sigaction;
+}
+
 int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struct bionic_sigaction *restrict oact)
 {
 	verbose("%d, %p, %p", sig, (void *)act, (void *)oact);
@@ -298,7 +320,7 @@ int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struc
 		}
 	}
 
-	const int ret = sigaction(sig, (act ? &gact : NULL), (oact ? &goact : NULL));
+	const int ret = host_sigaction()(sig, (act ? &gact : NULL), (oact ? &goact : NULL));
 
 	if (oact) {
 		*oact = (struct bionic_sigaction){0};
