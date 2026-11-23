@@ -210,6 +210,7 @@ void *bionic_dlsym(void *handle, const char *symbol)
 
 	soinfo *found;
 	ElfW(Sym) *sym;
+	void *sym_host;
 	unsigned bind;
 
 	pthread_mutex_lock(&apkenv_dl_lock);
@@ -278,6 +279,12 @@ void *bionic_dlsym(void *handle, const char *symbol)
 		}
 
 		set_dlerror(DL_ERR_SYMBOL_NOT_GLOBAL);
+	} else if (handle == RTLD_DEFAULT && (sym_host = dlsym(RTLD_DEFAULT, symbol))) {
+		/* RTLD_DEFAULT is the global scope: it includes the host's libc, libm... that the bionic libraries
+		 * were linked against (Dart's ffi looks calloc and free up this way). */
+		pthread_mutex_unlock(&apkenv_dl_lock);
+		verbose("RTLD_DEFAULT: found host version of %s", symbol);
+		return wrapper_create(symbol, sym_host);
 	} else
 		set_dlerror(DL_ERR_SYMBOL_NOT_FOUND);
 
