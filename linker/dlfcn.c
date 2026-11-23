@@ -67,10 +67,26 @@ static void set_dlerror(int err)
 	dl_err_str = (const char *)&dl_err_buf[0];
 }
 
+/*
+ * dlopen(NULL) is the handle of the main program and everything in its global scope: Dart's
+ * DynamicLibrary.process() (ffi's calloc/free) and many JNI libraries look symbols up through it. The
+ * linker has no soinfo for the host executable (ALLOW_SYMBOLS_FROM_MAIN is off), so the host's own
+ * handle is returned: bionic_dlsym() treats it as a system handle and resolves the symbol there.
+ */
+static void *host_main_handle(int flag)
+{
+	void *handle = dlopen(NULL, flag);
+	if (!handle)
+		set_dlerror(DL_ERR_CANNOT_LOAD_LIBRARY);
+	return handle;
+}
+
 void *bionic_dlopen(const char *filename, int flag)
 {
 //	verbose("%s (%d)", filename, flag);
 	soinfo *ret;
+	if (filename == NULL)
+		return host_main_handle(flag);
 	pthread_mutex_lock(&apkenv_dl_lock);
 	void *glibc_handle = NULL;
 	ret = apkenv_find_library(filename, true, flag, &glibc_handle); // flag only used for glibc dlopen
@@ -147,8 +163,8 @@ void *bionic_android_dlopen_ext(const char *filename, int flags, const struct an
 	void *glibc_handle = NULL;
 	soinfo *ret;
 
-	if (!info)
-		return bionic_dlopen(filename, flags);
+	if (!info || filename == NULL)
+		return filename == NULL ? host_main_handle(flags) : bionic_dlopen(filename, flags);
 	if (info->flags & ~supported) {
 		fprintf(stderr, "ERROR: android_dlopen_ext flags 0x%llx not implemented\n", (unsigned long long)info->flags);
 		set_dlerror(DL_ERR_CANNOT_LOAD_LIBRARY);
