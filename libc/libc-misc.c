@@ -185,13 +185,28 @@ char *bionic_setlocale(int category, const char *locale)
 	}
 }
 
+/* Android has no HOME. The host's HOME stays hidden from apps, but a HOME that the app set itself
+ * (SuperTuxKart does: setenv("HOME", <data dir>/home)) must be returned, or the app dereferences NULL. */
+static char *host_home;
+
+__attribute__((constructor)) static void remember_host_home(void) {
+	const char *home = getenv("HOME");
+	if(home)
+		host_home = strdup(home);
+}
+
 char *bionic_getenv(const char *name) {
 	if(!name) {
 		printf("!!! NULL passed to %s\n", __func__);
+		return NULL;
 	}
 
-	if(!strcmp(name, "HOME"))
-		return NULL;
+	if(!strcmp(name, "HOME")) {
+		char *home = getenv("HOME");
+		if(home && host_home && !strcmp(home, host_home))
+			return NULL;
+		return home;
+	}
 
 	/* no point returning anything else, apps mix this with using hardcoded paths */
 	if(!strcmp(name, "ANDROID_ROOT"))
