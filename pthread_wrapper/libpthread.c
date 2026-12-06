@@ -242,6 +242,13 @@ int bionic_sem_trywait(bionic_sem_t *sem)
 	return sem_trywait(sem->glibc);
 }
 
+int bionic_sem_getvalue(bionic_sem_t *sem, int *sval)
+{
+	assert(sem && sval);
+	INIT_IF_NOT_MAPPED(sem, default_sem_init);
+	return sem_getvalue(sem->glibc, sval);
+}
+
 int bionic_sem_timedwait(bionic_sem_t *sem, const struct timespec *abs_timeout)
 {
 	assert(sem && abs_timeout);
