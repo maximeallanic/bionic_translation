@@ -1,3 +1,5 @@
+> **This is the `atl-m3e` branch of a fork.** It is upstream plus our additions: read [FORK.md](FORK.md) first. Beta, one-machine tested. Upstream: https://gitlab.com/android_translation_layer/bionic_translation
+
 ### a set of libraries for loading bionic-linked .so files on musl/glibc
 
 - the bionic linker under `bionic_translation/linker/` is taken from https://github.com/Cloudef/android2gnulinux and partly modified for our purposes
